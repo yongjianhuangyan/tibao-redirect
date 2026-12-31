@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
-<title>提报助手 · 正在连接最新通道...</title>
+<title>提报助手 · 正在进入...</title>
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: #F5F7FA; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; box-sizing: border-box; }
   .card { background: #fff; border-radius: 16px; padding: 32px 26px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,0.06); box-sizing: border-box; }
@@ -13,52 +13,107 @@
   h2 { font-size: 17px; color: #1F2329; margin: 0 0 10px; }
   p { font-size: 13px; color: #646A73; line-height: 1.6; margin: 8px 0; word-break: break-all; }
   a.btn { display: inline-block; margin-top: 14px; background: #3370FF; color: #fff; text-decoration: none; padding: 11px 22px; border-radius: 8px; font-size: 14px; font-weight: 600; }
-  .err { display: none; }
 </style>
 </head>
 <body>
 <div class="card">
   <div class="spinner" id="sp"></div>
-  <h2 id="ttl">正在接入提报助手...</h2>
-  <p id="msg">正在获取最新连接地址，1 秒内自动进入</p>
-  <a class="btn err" id="goBtn" href="#">点击直接进入</a>
-  <p class="err" id="retryTip" style="font-size:11px; color:#8F959E;">如未跳转，请点击上方按钮进入</p>
+  <h2 id="ttl">正在进入提报助手...</h2>
+  <p id="msg">正在连接，马上好</p>
+  <a class="btn" id="goBtn" href="https://24c53838.r23.cpolar.top">立即进入</a>
 </div>
 <script>
 (function() {
-  var apiUrl = "https://api.github.com/repos/yongjianhuangyan/tibao-redirect/contents/current_url.txt?ref=main&_t=" + Date.now();
-  function fallbackUrl() {
-    try { return localStorage.getItem('tibao_last_tunnel_url'); } catch(e) { return null; }
+  // FALLBACK_URL 会由电脑后端在隧道变更时自动更新写入到本文件里（最后一道保底防线）
+  var EMBED_FALLBACK = "https://24c53838.r23.cpolar.top";
+  var CDN_URLS = [
+    "https://fastly.jsdelivr.net/gh/yongjianhuangyan/tibao-redirect@main/current_url.txt?t=" + Date.now(),
+    "https://cdn.jsdelivr.net/gh/yongjianhuangyan/tibao-redirect@main/current_url.txt?t=" + Date.now(),
+    "https://liu-naitang.vvpp.cc/current_url.txt?_t=" + Date.now(),
+    "https://api.github.com/repos/yongjianhuangyan/tibao-redirect/contents/current_url.txt?ref=main"
+  ];
+  var jumped = false;
+
+  function validUrl(s) {
+    if (!s) return null;
+    s = s.trim();
+    var m = s.match(/https?:\/\/[A-Za-z0-9.-]+(?::\d+)?/);
+    return m ? m[0].replace(/\/+$/, '') : null;
   }
-  function go(u) {
-    u = (u || '').trim().replace(/\/+$/, '');
-    if (!/^https?:\/\/[A-Za-z0-9.-]+/.test(u)) throw new Error('bad url');
-    try { localStorage.setItem('tibao_last_tunnel_url', u); } catch(e) {}
-    document.getElementById('goBtn').href = u;
-    document.getElementById('msg').textContent = '已找到通道，正在进入：' + u;
-    setTimeout(function() { window.location.replace(u); }, 200);
+
+  function jumpTo(u, saveLocal) {
+    if (jumped) return;
+    var v = validUrl(u);
+    if (!v) return;
+    jumped = true;
+    if (saveLocal) {
+      try { localStorage.setItem('tibao_last_tunnel_url', v); } catch(e) {}
+    }
+    document.getElementById('msg').textContent = '已连接，正在进入：' + v;
+    document.getElementById('goBtn').href = v;
+    setTimeout(function() { window.location.replace(v); }, 80);
   }
-  fetch(apiUrl, { headers: { 'Accept': 'application/vnd.github.raw' }, cache: 'no-store' })
-    .then(function(r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.text();
-    })
-    .then(function(u) { go(u); })
-    .catch(function(err) {
-      var fu = fallbackUrl();
-      if (fu) { go(fu); return; }
-      document.getElementById('sp').style.display = 'none';
-      document.getElementById('ttl').textContent = '暂时无法自动获取地址';
-      document.getElementById('msg').textContent = '请检查网络后点击下方按钮重试（' + err.message + '）';
-      document.getElementById('goBtn').textContent = '点击重新获取';
-      document.getElementById('goBtn').href = 'javascript:location.reload()';
-      document.getElementById('retryTip').classList.add('err');
+
+  // 1. 先尝试读取本机上一次成功缓存过的地址（防止 CDN 短暂抖动打不开）
+  try {
+    var cached = localStorage.getItem('tibao_last_tunnel_url');
+    if (cached) document.getElementById('goBtn').href = cached;
+  } catch(e) {}
+
+  // 2. 四路并发 fetch，谁先到用谁（全部带 4.5 秒超时，绝不让用户干等）
+  function fetchOne(url) {
+    return new Promise(function(resolve, reject) {
+      var ctrl = null;
+      var timer = setTimeout(function() {
+        try { if (ctrl) ctrl.abort(); } catch(e) {}
+        reject(new Error('timeout'));
+      }, 4500);
+      try {
+        if (typeof AbortController !== 'undefined') ctrl = new AbortController();
+        var opts = { cache: 'no-store' };
+        if (ctrl) opts.signal = ctrl.signal;
+        fetch(url, opts).then(function(r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.text();
+        }).then(function(txt) {
+          clearTimeout(timer);
+          var u = validUrl(txt);
+          if (u) resolve(u); else reject(new Error('bad content'));
+        }).catch(function(e) { clearTimeout(timer); reject(e); });
+      } catch(e) {
+        clearTimeout(timer);
+        reject(e);
+      }
     });
-  // 备用超时：8秒还没成功且本地有缓存，用缓存跳
+  }
+
+  var promises = CDN_URLS.map(fetchOne);
+  if (Promise.any) {
+    Promise.any(promises).then(function(u) { jumpTo(u, true); }).catch(function() {
+      if (!jumped) fallbackJump();
+    });
+  } else {
+    // 兼容旧版 Android WebView（不支持 Promise.any 时逐路并发计数，首个成功即跳）
+    var failedCount = 0;
+    promises.forEach(function(p) {
+      p.then(function(u) { jumpTo(u, true); }).catch(function() {
+        failedCount++;
+        if (failedCount === promises.length && !jumped) fallbackJump();
+      });
+    });
+  }
+
+  function fallbackJump() {
+    var target = null;
+    try { target = localStorage.getItem('tibao_last_tunnel_url'); } catch(e) {}
+    if (!target) target = EMBED_FALLBACK;
+    jumpTo(target, false);
+  }
+
+  // 保底定时器：5.5 秒还没跳转，直接用本地缓存或内置最新地址跳，绝不停留在报错页！
   setTimeout(function() {
-    var fu = fallbackUrl();
-    if (fu && document.getElementById('ttl').textContent === '正在接入提报助手...') go(fu);
-  }, 8000);
+    if (!jumped) fallbackJump();
+  }, 5500);
 })();
 </script>
 </body>
