@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+<title>提报助手 · 正在连接最新通道...</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: #F5F7FA; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; box-sizing: border-box; }
+  .card { background: #fff; border-radius: 16px; padding: 32px 26px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,0.06); box-sizing: border-box; }
+  .spinner { width: 36px; height: 36px; border: 3px solid #EBF1FF; border-top-color: #3370FF; border-radius: 50%; animation: spin 0.9s linear infinite; margin: 0 auto 18px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  h2 { font-size: 17px; color: #1F2329; margin: 0 0 10px; }
+  p { font-size: 13px; color: #646A73; line-height: 1.6; margin: 8px 0; word-break: break-all; }
+  a.btn { display: inline-block; margin-top: 14px; background: #3370FF; color: #fff; text-decoration: none; padding: 11px 22px; border-radius: 8px; font-size: 14px; font-weight: 600; }
+  .err { display: none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="spinner" id="sp"></div>
+  <h2 id="ttl">正在接入提报助手...</h2>
+  <p id="msg">正在获取最新连接地址，1 秒内自动进入</p>
+  <a class="btn err" id="goBtn" href="#">点击直接进入</a>
+  <p class="err" id="retryTip" style="font-size:11px; color:#8F959E;">如未跳转，请点击上方按钮进入</p>
+</div>
+<script>
+(function() {
+  var apiUrl = "https://api.github.com/repos/yongjianhuangyan/tibao-redirect/contents/current_url.txt?ref=main&_t=" + Date.now();
+  function fallbackUrl() {
+    try { return localStorage.getItem('tibao_last_tunnel_url'); } catch(e) { return null; }
+  }
+  function go(u) {
+    u = (u || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/[A-Za-z0-9.-]+/.test(u)) throw new Error('bad url');
+    try { localStorage.setItem('tibao_last_tunnel_url', u); } catch(e) {}
+    document.getElementById('goBtn').href = u;
+    document.getElementById('msg').textContent = '已找到通道，正在进入：' + u;
+    setTimeout(function() { window.location.replace(u); }, 200);
+  }
+  fetch(apiUrl, { headers: { 'Accept': 'application/vnd.github.raw' }, cache: 'no-store' })
+    .then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    })
+    .then(function(u) { go(u); })
+    .catch(function(err) {
+      var fu = fallbackUrl();
+      if (fu) { go(fu); return; }
+      document.getElementById('sp').style.display = 'none';
+      document.getElementById('ttl').textContent = '暂时无法自动获取地址';
+      document.getElementById('msg').textContent = '请检查网络后点击下方按钮重试（' + err.message + '）';
+      document.getElementById('goBtn').textContent = '点击重新获取';
+      document.getElementById('goBtn').href = 'javascript:location.reload()';
+      document.getElementById('retryTip').classList.add('err');
+    });
+  // 备用超时：8秒还没成功且本地有缓存，用缓存跳
+  setTimeout(function() {
+    var fu = fallbackUrl();
+    if (fu && document.getElementById('ttl').textContent === '正在接入提报助手...') go(fu);
+  }, 8000);
+})();
+</script>
+</body>
+</html>
